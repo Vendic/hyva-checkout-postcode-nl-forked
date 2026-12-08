@@ -82,7 +82,9 @@ class WithPostcodecheckModifier implements EntityFormModifierInterface
 
     public function validatePostcode(EntityFormInterface $form): ?array
     {
-        if (!$this->config->isEnabled()) {
+        if (!$this->config->isEnabled()
+            || $form->getField(AddressInterface::KEY_COUNTRY_ID)?->getValue() !== 'NL'
+        ) {
             return null;
         }
         $manualMode = $form->getField(self::KEY_MANUAL_MODE);
