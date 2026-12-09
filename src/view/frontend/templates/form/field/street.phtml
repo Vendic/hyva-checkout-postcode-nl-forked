@@ -14,9 +14,12 @@ use Hyva\Theme\Model\ViewModelRegistry;
 use Magento\Framework\Escaper;
 use Magento\Framework\View\Element\Template;
 use Magewirephp\Magewire\Component\Form as MagewireFormComponent;
+use Trinos\PostcodeNL\Model\Form\EntityFormModifier\WithPostcodecheckModifier;
 
 $element = $block->getData('element');
 $attributes = $element->getAttributes();
+$suggestions = $element->getData(WithPostcodecheckModifier::KEY_ADDITION_SUGGESTIONS) ?? [];
+$suggestionsId = $suggestions ? ($attributes['id'] ?? $element->getId()) . '-suggestions' : '';
 ?>
 <div class="w-full font-medium text-gray-700 <?= /* @noEscape */ $element->isRequired() ? 'required' : 'not-required' ?>">
     <?= /* @noEscape */ $element->getRenderer()->renderLabel($element) ?>
@@ -27,7 +30,17 @@ $attributes = $element->getAttributes();
             <?php if ($element->hasAttributes()): ?>
                 <?= /* @noEscape */ $element->renderAttributes($escaper) ?>
             <?php endif ?>
+            <?php if ($suggestionsId): ?>
+                list="<?= $escaper->escapeHtmlAttr($suggestionsId) ?>"
+            <?php endif ?>
         />
+        <?php if ($suggestionsId): ?>
+            <datalist id="<?= $escaper->escapeHtmlAttr($suggestionsId) ?>">
+                <?php foreach ($suggestions as $suggestion): ?>
+                    <option value="<?= $escaper->escapeHtmlAttr($suggestion) ?>"></option>
+                <?php endforeach ?>
+            </datalist>
+        <?php endif ?>
 
         <?php if ($element->hasTooltip()): ?>
             <?= /* @noEscape */ $element->getRenderer()->renderTooltip($element) ?>

@@ -16,6 +16,12 @@ class WithPostcodecheckModifier implements EntityFormModifierInterface
 {
     public const string KEY_MANUAL_MODE = 'postcodenl_manual_mode';
 
+    /**
+     * Field data key holding the house number additions Postcode.nl knows for the address,
+     * rendered as suggestions for the addition input.
+     */
+    public const string KEY_ADDITION_SUGGESTIONS = 'postcodenl_addition_suggestions';
+
     public function __construct(
         private readonly PostcodeManagement $postcodeManagement,
         private readonly Config $config,
@@ -112,10 +118,15 @@ class WithPostcodecheckModifier implements EntityFormModifierInterface
             return $response;
         }
 
-        if (isset($response['houseNumberAdditions']) && count($response['houseNumberAdditions']) > 1) {
-            // The option key should be the same as the label.
-            $options = array_combine($response['houseNumberAdditions'], $response['houseNumberAdditions']);
-            $addition?->setOptions($options);
+        // Suggest the known additions instead of setting them as options: options turn the field into a
+        // select, which the street renderer outputs as <input type="select">, and a select would not allow
+        // an addition that Postcode.nl does not know.
+        $suggestions = array_values(array_filter(
+            array_map('strval', $response['houseNumberAdditions'] ?? []),
+            static fn (string $knownAddition): bool => $knownAddition !== ''
+        ));
+        if ($suggestions) {
+            $addition?->setData(self::KEY_ADDITION_SUGGESTIONS, $suggestions);
         }
 
         return $response;
@@ -133,7 +144,7 @@ class WithPostcodecheckModifier implements EntityFormModifierInterface
         if ($manualMode && $manualMode->getValue()) {
             $street->enable();
             $city->enable();
-            $addition?->unsetData('options');
+            $addition?->unsetData(self::KEY_ADDITION_SUGGESTIONS);
         } else {
             $street->disable();
             $city->disable();
@@ -195,7 +206,38 @@ class WithPostcodecheckModifier implements EntityFormModifierInterface
         $street->setValue($response['street']);
         $city->setValue($response['city']);
         $housenumber?->setValue($response['houseNumber']);
-        $addition?->setValue($response['houseNumberAddition']);
+        $addition?->setValue($this->resolveAddition((string) $addition->getValue(), $response));
+    }
+
+    /**
+     * Postcode.nl returns houseNumberAddition null when it does not know the given addition, for example
+     * "A12" where it knows "A 12", or any addition for an address without known additions. Keep what the
+     * customer typed then, in the spelling Postcode.nl knows when it only differs in case, spaces or dashes.
+     */
+    private function resolveAddition(string $typedAddition, array $response): string
+    {
+        if (isset($response['houseNumberAddition'])) {
+            return (string) $response['houseNumberAddition'];
+        }
+
+        $typedAddition = trim($typedAddition);
+        $typedKey = $this->normalizeAddition($typedAddition);
+        if ($typedKey === '') {
+            return $typedAddition;
+        }
+
+        foreach ($response['houseNumberAdditions'] ?? [] as $knownAddition) {
+            if ($this->normalizeAddition((string) $knownAddition) === $typedKey) {
+                return (string) $knownAddition;
+            }
+        }
+
+        return $typedAddition;
+    }
+
+    private function normalizeAddition(string $addition): string
+    {
+        return strtoupper((string) preg_replace('/[\s-]+/', '', $addition));
     }
 
     public function explodeStreetRows(EntityFormInterface $form): void
