@@ -8,6 +8,9 @@
     <type name="Hyva\Checkout\Model\Form\AbstractEntityForm">
         <plugin name="trinos_postcodenl_sort_form_context_elements" type="Trinos\PostcodeNL\Plugin\SortFormContextElements"/>
     </type>
+    <type name="Magewirephp\Magewire\Model\Hydrator\Property">
+        <plugin name="trinos_postcodenl_refresh_changed_addition" type="Trinos\PostcodeNL\Plugin\RefreshChangedAddition"/>
+    </type>
 
     <type name="Hyva\Checkout\Model\Form\EntityFormFactory">
         <arguments>
