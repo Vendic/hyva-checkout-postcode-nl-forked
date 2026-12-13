@@ -18,6 +18,7 @@ class PostcodeManagement implements PostcodeManagementInterface
 
     public function __construct(
         protected ScopeConfigInterface $scopeConfig,
+        private readonly Config $config,
     ) {
     }
 
@@ -34,8 +35,8 @@ class PostcodeManagement implements PostcodeManagementInterface
             'timeout' => 3.0,
         ]);
 
-        $apiKey = $this->scopeConfig->getValue('postcodenl_api/general/api_key');
-        $apiSecret = $this->scopeConfig->getValue('postcodenl_api/general/api_secret');
+        $apiKey = $this->config->getApiKey();
+        $apiSecret = $this->config->getApiSecret();
 
         $urlEncPostcode = rawurlencode($postcode);
         $urlEncHousenumber = rawurlencode($housenumber);
