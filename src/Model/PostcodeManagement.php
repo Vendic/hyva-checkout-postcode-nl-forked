@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Trinos\PostcodeNL\Model;
 
 use GuzzleHttp\Client;
@@ -8,29 +10,69 @@ use GuzzleHttp\Exception\GuzzleException;
 use Magento\Framework\App\Config\ScopeConfigInterface;
 use Trinos\PostcodeNL\Api\PostcodeManagementInterface;
 
-/**
- * Class PostcodeManagement
- * @package Experius\Postcode\Model
- */
 class PostcodeManagement implements PostcodeManagementInterface
 {
-    const API_URL = 'https://api.postcode.eu';
+    public const string API_URL = 'https://api.postcode.eu';
+
+    private const string POSTCODE_PATTERN = '/\A[1-9][0-9]{3} *[A-Za-z]{2}\z/';
+    private const string HOUSE_NUMBER_PATTERN = '/\A[0-9]{1,10}\z/';
+    private const string HOUSE_NUMBER_ADDITION_PATTERN = '/\A[A-Za-z0-9 -]{1,20}\z/';
 
     public function __construct(
         protected ScopeConfigInterface $scopeConfig,
         private readonly Config $config,
+        private readonly ?Client $httpClient = null,
     ) {
     }
 
     /**
      * @param string $postcode The postcode you would like to get information for.
-     * @param string $houseNumber The housenumber you would like to get information for.
-     * @param string $houseNumberAddition The housenumber addition you would like to get information for.
+     * @param string|int $housenumber The housenumber you would like to get information for.
+     * @param string $housenumberAddition The housenumber addition you would like to get information for.
      * @return string
      */
-    public function getPostcodeInformation(string $postcode, string|int $housenumber, string $housenumberAddition = ''): string
-    {
-        $client = new Client([
+    public function getPostcodeInformation(
+        string $postcode,
+        string|int $housenumber,
+        string $housenumberAddition = ''
+    ): string {
+        if (!$this->config->isEnabled()) {
+            return '{}';
+        }
+
+        $normalizedPostcode = trim($postcode);
+        $normalizedHouseNumber = trim((string) $housenumber);
+        $normalizedAddition = trim($housenumberAddition);
+
+        if ($normalizedPostcode === '' || $normalizedHouseNumber === '') {
+            return '{}';
+        }
+
+        if (preg_match(self::POSTCODE_PATTERN, $normalizedPostcode) !== 1) {
+            return $this->encodeException('Postcode does not use format `1234AB`.');
+        }
+
+        if (preg_match(self::HOUSE_NUMBER_PATTERN, $normalizedHouseNumber) !== 1) {
+            return $this->encodeException('Housenumber must contain numbers only.');
+        }
+
+        if (ltrim($normalizedHouseNumber, '0') === '') {
+            return '{}';
+        }
+
+        if (
+            $normalizedAddition !== ''
+            && preg_match(self::HOUSE_NUMBER_ADDITION_PATTERN, $normalizedAddition) !== 1
+        ) {
+            return $this->encodeException('Combination does not exist.');
+        }
+
+        $sanitizedPostcode = strtoupper(str_replace(' ', '', $normalizedPostcode));
+        $urlEncPostcode = rawurlencode($sanitizedPostcode);
+        $urlEncHousenumber = rawurlencode($normalizedHouseNumber);
+        $urlEncHousenumberAdd = rawurlencode($normalizedAddition);
+
+        $client = $this->httpClient ?? new Client([
             'base_uri' => self::API_URL,
             'timeout' => 3.0,
         ]);
@@ -38,34 +80,40 @@ class PostcodeManagement implements PostcodeManagementInterface
         $apiKey = $this->config->getApiKey();
         $apiSecret = $this->config->getApiSecret();
 
-        $urlEncPostcode = rawurlencode($postcode);
-        $urlEncHousenumber = rawurlencode($housenumber);
-        $urlEncHousenumberAdd = rawurlencode($housenumberAddition);
-        // Postcode and house number should be always specified
-        if (!$urlEncPostcode || !$urlEncHousenumber) {
-            return '{}';
-        }
-
         try {
-            $response = $client->request('GET', "/nl/v1/addresses/postcode/$urlEncPostcode/$urlEncHousenumber/$urlEncHousenumberAdd", [
-                'auth' => [$apiKey, $apiSecret],
-            ]);
+            $response = $client->request(
+                'GET',
+                self::API_URL . "/nl/v1/addresses/postcode/$urlEncPostcode/$urlEncHousenumber/$urlEncHousenumberAdd",
+                [
+                    'auth' => [$apiKey, $apiSecret],
+                    'timeout' => 3.0,
+                ]
+            );
         } catch (BadResponseException $e) {
-            $response = json_decode($e->getResponse()->getBody()->getContents(), true);
-            if (isset($response['exception'])) {
-                $response['exception'] = __($response['exception']);
+            $decoded = json_decode($e->getResponse()->getBody()->getContents(), true);
+            if (is_array($decoded) && isset($decoded['exception']) && is_string($decoded['exception'])) {
+                $decoded['exception'] = (string) __($decoded['exception']);
+                return (string) json_encode($decoded);
             }
 
-            return json_encode($response);
-        } catch (GuzzleException $e) {
-            return json_encode([
-                'exception' => __(
-                    'Could not connect to the postcode service. '
-                    . 'Please try again or enter your address manually.'
-                )
-            ]);
+            return $this->encodeException(
+                'Could not connect to the postcode service. '
+                . 'Please try again or enter your address manually.'
+            );
+        } catch (GuzzleException) {
+            return $this->encodeException(
+                'Could not connect to the postcode service. '
+                . 'Please try again or enter your address manually.'
+            );
         }
 
         return $response->getBody()->getContents();
+    }
+
+    private function encodeException(string $message): string
+    {
+        return (string) json_encode([
+            'exception' => (string) __($message),
+        ]);
     }
 }
